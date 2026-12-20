@@ -270,7 +270,7 @@ class LocalEmbeddedTagWriterTest {
                     flacBlock(type = 4, last = true, payload = vorbisComment(*comments.toTypedArray())) +
                     byteArrayOf(1, 2, 3, 4)
             )
-            val result = LocalEmbeddedTagWriter.write(input, output, LocalEditableTagFormat.Flac, changed, loaded = loaded)
+            val result = LocalEmbeddedTagWriter.write(input, output, LocalEditableTagFormat.Flac, changed)
             assertTrue(result.success)
             assertTrue(LocalEmbeddedTagWriter.verify(output, changed))
             output.readBytes().toString(StandardCharsets.UTF_8)
