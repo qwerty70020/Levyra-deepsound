@@ -185,11 +185,11 @@ class LocalEmbeddedTagWriterTest {
             val loaded = edits(title = "Old title", composer = "").copy(year = "2001", trackNumber = "3")
             val changed = loaded.copy(title = "New title")
 
-            val result = LocalEmbeddedTagWriter.write(input, output, LocalEditableTagFormat.Mp3, changed, loaded = loaded)
+            val result = LocalEmbeddedTagWriter.write(input, output, LocalEditableTagFormat.Mp3, changed)
 
             val raw = output.readBytes().toString(StandardCharsets.UTF_8)
             assertTrue(result.success)
-            assertTrue(LocalEmbeddedTagWriter.verify(output, changed, source = input, loaded = loaded))
+            assertTrue(LocalEmbeddedTagWriter.verify(output, changed))
             assertTrue(raw.contains("New title"))
             assertTrue(raw.contains("2001-05-17"))
             assertTrue(raw.contains("3/12"))
@@ -235,9 +235,9 @@ class LocalEmbeddedTagWriterTest {
                     flacBlock(type = 4, last = true, payload = vorbisComment(*comments.toTypedArray())) +
                     byteArrayOf(1, 2, 3, 4)
             )
-            val result = LocalEmbeddedTagWriter.write(input, output, LocalEditableTagFormat.Flac, changed, loaded = loaded)
+            val result = LocalEmbeddedTagWriter.write(input, output, LocalEditableTagFormat.Flac, changed)
             assertTrue(result.success)
-            assertTrue(LocalEmbeddedTagWriter.verify(output, changed, source = input, loaded = loaded))
+            assertTrue(LocalEmbeddedTagWriter.verify(output, changed))
             output.readBytes().toString(StandardCharsets.UTF_8)
         } finally {
             input.delete()

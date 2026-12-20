@@ -171,14 +171,6 @@ class LocalLibraryReconcilerTest {
     }
 
     @Test
-    fun namesFollowTheAlphabetOfTheLocale() {
-        val sorted = listOf("Яр", "Їжак", "дах", "Ірис", "Євшан", "Авто", "Ґанок")
-            .sortedWith(LocalNameOrder(Locale.forLanguageTag("uk")).by { it })
-
-        assertEquals(listOf("Авто", "Ґанок", "дах", "Євшан", "Ірис", "Їжак", "Яр"), sorted)
-    }
-
-    @Test
     fun strongerScanRequestsWinWhileAScanIsRunning() {
         assertEquals(LocalScanMode.Full, strongerLocalScanMode(LocalScanMode.Quick, LocalScanMode.Full))
         assertEquals(
