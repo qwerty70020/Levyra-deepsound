@@ -3,6 +3,7 @@ package com.luc4n3x.levyra.data.locallibrary
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -227,7 +228,7 @@ class LocalEmbeddedTagWriterTest {
         try {
             file.writeBytes(output)
             assertTrue(LocalDeepTagReader.readEmbeddedArtwork(file).contentEquals(cover))
-            assertTrue(LocalDeepTagReader.read(file).artist.contains("Kept artist"))
+            assertEquals("Kept artist", LocalDeepTagReader.readTagMap(file)["ARTIST"])
             assertTrue(output.takeLast(4).toByteArray().contentEquals(audio))
         } finally {
             file.delete()
