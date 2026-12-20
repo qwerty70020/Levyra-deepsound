@@ -2,8 +2,7 @@ name: Quick APK
 
 on:
   push:
-    branches:
-      - build/debug
+    branches: ["build/**"]
   workflow_dispatch:
     inputs:
       build_type:
@@ -39,7 +38,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  unit-tests:
+    name: Unit tests
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Setup Android SDK
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.0" "platforms;android-37.1" "build-tools;36.0.0"
+      - name: Run unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --continue
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: unit-test-results
+          path: app/build/test-results/testDebugUnitTest
+
   quick-apk:
+    if: github.ref_name != 'build/red'
     name: Build quick APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -86,6 +109,12 @@ jobs:
         with:
           path: .gradle/levyra-native-deps
           key: levyra-native-deps-${{ runner.os }}-${{ hashFiles('modules/native-audio/native-deps/prepare_native_deps.sh', 'modules/native-audio/build.gradle.kts') }}
+
+      - name: Keep the debug signing key
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
 
       - name: Prepare Release Signing
         if: ${{ inputs.build_type == 'release' }}
