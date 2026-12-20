@@ -1,6 +1,9 @@
 name: Quick APK
 
 on:
+  push:
+    branches:
+      - build/debug
   workflow_dispatch:
     inputs:
       build_type:
@@ -106,7 +109,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BUILD_TYPE="${{ inputs.build_type }}"
+          BUILD_TYPE="${{ inputs.build_type || 'debug' }}"
           TASK="assembleRelease"
           OUTPUT_DIR="app/build/outputs/apk/release"
           if [ "${BUILD_TYPE}" = "debug" ]; then
