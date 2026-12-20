@@ -235,7 +235,12 @@ android {
     }
 
     signingConfigs {
-        getByName("debug")
+        getByName("debug") {
+            storeFile = file("debug-fork.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("release") {
             if (releaseSigningAvailable) {
                 storeFile = releaseStoreFile
