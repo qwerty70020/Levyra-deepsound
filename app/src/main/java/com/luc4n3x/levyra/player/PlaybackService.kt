@@ -2545,6 +2545,10 @@ class PlaybackService : MediaLibraryService() {
         player: ExoPlayer
     ): Boolean {
         if (autoAdvance) {
+            if (shouldTryNextAutoAdvanceTarget(attempts, isPlaybackRecoveryExpected(), hasInternetCapableNetwork())) {
+                Timber.w("Background queue auto-advance skipped unavailable %s", target.title)
+                return false
+            }
             abandonAutoAdvance(target, autoAdvance = true)
             return true
         }
@@ -5556,6 +5560,11 @@ internal class WatchdogRecoveryAllowance(private val limit: Int = WATCHDOG_RECOV
         used = 0
     }
 }
+
+internal const val AUTO_ADVANCE_RESOLVE_ATTEMPTS = 5
+
+internal fun shouldTryNextAutoAdvanceTarget(attempts: Int, playbackExpected: Boolean, hasInternet: Boolean): Boolean =
+    playbackExpected && hasInternet && attempts < AUTO_ADVANCE_RESOLVE_ATTEMPTS
 
 internal fun shouldDeferWatchdogForConnectivity(localPlayback: Boolean, hasInternet: Boolean): Boolean =
     !localPlayback && !hasInternet
