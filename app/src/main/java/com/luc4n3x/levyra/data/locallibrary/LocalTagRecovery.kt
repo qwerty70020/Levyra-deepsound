@@ -4,6 +4,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -51,12 +52,17 @@ internal class LocalTagRecovery(
 
     private val outgrown = HashMap<String, MutableList<File>>()
 
+    @Volatile
+    var hasUnreadableSessions = false
+        private set
+
     @Synchronized
     fun recover(
         open: (String) -> InputStream,
-        write: (String, File) -> Unit
+        write: (String, File, (InputStream) -> Boolean) -> Unit
     ): Map<String, Exception> {
         val failures = HashMap<String, Exception>()
+        var unreadable = false
         outgrown.clear()
         directory.listFiles().orEmpty().forEach { session ->
             val target = File(session, TARGET_NAME)
@@ -75,16 +81,28 @@ internal class LocalTagRecovery(
                 target.readText()
             } catch (error: IOException) {
                 Timber.w(error, "Local tag recovery marker unreadable")
+                unreadable = true
                 return@forEach
             }
+            val abandoned = System.currentTimeMillis() - target.lastModified() > RETENTION_MS
             try {
-                when (open(uri).use { replacementState(it, source, edited) }) {
-                    ReplacementState.Complete -> requireRemoved(session)
+                val state = try {
+                    open(uri).use { replacementState(it, source, edited) }
+                } catch (error: FileNotFoundException) {
+                    if (!abandoned) throw error
+                    ReplacementState.Gone
+                }
+                when (state) {
+                    ReplacementState.Complete, ReplacementState.Gone -> requireRemoved(session)
                     ReplacementState.Interrupted -> {
-                        write(uri, source)
+                        write(uri, source) { current ->
+                            replacementState(current, source, edited) == ReplacementState.Interrupted
+                        }
                         requireRemoved(session)
                     }
-                    ReplacementState.Unknown -> {
+                    ReplacementState.Unknown -> if (abandoned) {
+                        requireRemoved(session)
+                    } else {
                         Timber.w("Local tag backup kept: the media file changed since")
                         outgrown.getOrPut(uri) { mutableListOf() } += session
                     }
@@ -95,6 +113,7 @@ internal class LocalTagRecovery(
                 failures[uri] = error
             }
         }
+        hasUnreadableSessions = unreadable
         return failures
     }
 
@@ -106,7 +125,7 @@ internal class LocalTagRecovery(
         }
     }
 
-    private enum class ReplacementState { Complete, Interrupted, Unknown }
+    private enum class ReplacementState { Complete, Interrupted, Unknown, Gone }
 
     private fun replacementState(current: InputStream, source: File, edited: File): ReplacementState =
         source.inputStream().use { sourceInput ->
@@ -172,5 +191,6 @@ internal class LocalTagRecovery(
         const val EDITED_NAME = "edited"
         const val TARGET_NAME = "target"
         const val COMPARE_BUFFER = 64 * 1024
+        const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
     }
 }
