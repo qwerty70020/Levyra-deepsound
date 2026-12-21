@@ -59,7 +59,8 @@ internal class LocalTagRecovery(
     @Synchronized
     fun recover(
         open: (String) -> InputStream,
-        write: (String, File, (InputStream) -> Boolean) -> Unit
+        write: (String, File, (InputStream) -> Boolean) -> Unit,
+        volumeMounted: (String) -> Boolean
     ): Map<String, Exception> {
         val failures = HashMap<String, Exception>()
         var unreadable = false
@@ -89,7 +90,7 @@ internal class LocalTagRecovery(
                 val state = try {
                     open(uri).use { replacementState(it, source, edited) }
                 } catch (error: FileNotFoundException) {
-                    if (!abandoned) throw error
+                    if (!abandoned || !volumeMounted(uri)) throw error
                     ReplacementState.Gone
                 }
                 when (state) {
