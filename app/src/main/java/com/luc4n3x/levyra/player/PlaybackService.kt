@@ -2566,7 +2566,10 @@ class PlaybackService : MediaLibraryService() {
         player: ExoPlayer
     ): com.luc4n3x.levyra.domain.Track? {
         if (target == null) {
-            if (attempts > 0) restoreSkipOrigin(origin, player)
+            if (attempts > 0) {
+                restoreSkipOrigin(origin, player)
+                if (autoAdvance) releaseAutoAdvancePlayback()
+            }
             return null
         }
         if (!autoAdvance && manualSkipWrappedToOrigin(origin, target, attempts)) {
@@ -2654,6 +2657,10 @@ class PlaybackService : MediaLibraryService() {
     private fun abandonAutoAdvance(target: com.luc4n3x.levyra.domain.Track, autoAdvance: Boolean) {
         if (!autoAdvance) return
         Timber.e("Background queue auto-advance gave up for %s", target.title)
+        releaseAutoAdvancePlayback()
+    }
+
+    private fun releaseAutoAdvancePlayback() {
         markPlaybackExpected(false, force = true)
         releasePlaybackWakeLock()
     }
@@ -4830,6 +4837,7 @@ class PlaybackService : MediaLibraryService() {
         settleLiveRadioStability()
         liveRadioReconnectJob = serviceScope.launch {
             while (awaitRecoveryConnectivity(localPlayback = false)) Unit
+            if (!liveRadioReconnectNeeded(player.playbackState)) return@launch
             val delayMs = LIVE_RADIO_RETRY_DELAYS_MS.getOrNull(liveRadioReconnectAttempts++)
             if (delayMs == null) {
                 Timber.w("Live radio reconnection exhausted")
@@ -4839,7 +4847,7 @@ class PlaybackService : MediaLibraryService() {
             acquirePlaybackWakeLock()
             delay(delayMs)
             if (player.currentMediaItem?.mediaId != mediaId || !player.playWhenReady) return@launch
-            if (player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED) return@launch
+            if (!liveRadioReconnectNeeded(player.playbackState)) return@launch
             _liveRadioMetadataFlow.value = LiveRadioStreamMetadata()
             player.stop()
             player.seekToDefaultPosition()
@@ -5545,6 +5553,8 @@ private object LiveRadioLoadErrorHandlingPolicy : LoadErrorHandlingPolicy {
 
 internal const val LIVE_RADIO_LOAD_RETRIES = 2
 internal const val LIVE_RADIO_STABLE_MS = 10_000L
+
+internal fun liveRadioReconnectNeeded(playbackState: Int): Boolean = playbackState != Player.STATE_READY
 
 internal fun liveRadioAttemptsAfterLeavingReady(readyAtMs: Long, nowMs: Long, attempts: Int): Int =
     if (readyAtMs != C.TIME_UNSET && nowMs - readyAtMs >= LIVE_RADIO_STABLE_MS) 0 else attempts
