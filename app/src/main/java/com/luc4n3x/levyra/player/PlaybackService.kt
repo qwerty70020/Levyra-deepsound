@@ -609,6 +609,9 @@ class PlaybackService : MediaLibraryService() {
 
         fun setUiRecoveryAvailable(available: Boolean) {
             uiRecoveryAvailable = available
+            if (available) return
+            val service = activeService ?: return
+            service.serviceScope.launch { activePlayer?.let(service::takeOverLiveRadioReconnect) }
         }
 
         suspend fun stopForAppExit() {
@@ -4472,10 +4475,15 @@ class PlaybackService : MediaLibraryService() {
         CrashReporting.record("playback service task removed")
         val player = mediaSession?.player
         val playbackExpected = playbackStateStore.getBoolean(KEY_PLAYBACK_EXPECTED, false)
-        val keepAlive = player != null &&
-            player.mediaItemCount > 0 &&
-            player.playbackState != Player.STATE_ENDED &&
-            (player.playWhenReady || playbackExpected)
+        uiRecoveryAvailable = false
+        activePlayer?.let(::takeOverLiveRadioReconnect)
+        val keepAlive = player != null && keepServiceAfterTaskRemoval(
+            hasMedia = player.mediaItemCount > 0,
+            playbackState = player.playbackState,
+            playWhenReady = player.playWhenReady,
+            playbackExpected = playbackExpected,
+            reconnectingLiveRadio = liveRadioReconnectJob?.isActive == true
+        )
         if (!keepAlive) pauseAllPlayersAndStopSelf()
     }
 
@@ -4842,6 +4850,13 @@ class PlaybackService : MediaLibraryService() {
         liveRadioReadyAtMs = C.TIME_UNSET
     }
 
+    private fun takeOverLiveRadioReconnect(player: ExoPlayer) {
+        if (!isLiveRadioMediaItem(player.currentMediaItem) || !player.playWhenReady) return
+        if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+            reconnectLiveRadioWithoutUi(player)
+        }
+    }
+
     private fun reconnectLiveRadioWithoutUi(player: ExoPlayer) {
         if (uiRecoveryAvailable || !player.playWhenReady || liveRadioReconnectJob?.isActive == true) return
         if (_gentleWakeRuntimeStateFlow.value.active) return
@@ -4850,6 +4865,7 @@ class PlaybackService : MediaLibraryService() {
         liveRadioReconnectJob = serviceScope.launch {
             while (awaitRecoveryConnectivity(localPlayback = false)) Unit
             if (!liveRadioReconnectNeeded(player.playbackState)) return@launch
+            val bufferedBeforeMs = player.bufferedPosition
             val delayMs = LIVE_RADIO_RETRY_DELAYS_MS.getOrNull(liveRadioReconnectAttempts)
             if (delayMs == null) {
                 Timber.w("Live radio reconnection exhausted")
@@ -4859,7 +4875,7 @@ class PlaybackService : MediaLibraryService() {
             acquirePlaybackWakeLock()
             delay(delayMs)
             if (player.currentMediaItem?.mediaId != mediaId || !player.playWhenReady) return@launch
-            if (!liveRadioReconnectNeeded(player.playbackState)) return@launch
+            if (!liveRadioReconnectNeeded(player.playbackState, bufferedBeforeMs, player.bufferedPosition)) return@launch
             liveRadioReconnectAttempts++
             _liveRadioMetadataFlow.value = LiveRadioStreamMetadata()
             player.stop()
@@ -5567,7 +5583,26 @@ private object LiveRadioLoadErrorHandlingPolicy : LoadErrorHandlingPolicy {
 internal const val LIVE_RADIO_LOAD_RETRIES = 2
 internal const val LIVE_RADIO_STABLE_MS = 10_000L
 
-internal fun liveRadioReconnectNeeded(playbackState: Int): Boolean = playbackState != Player.STATE_READY
+internal fun liveRadioReconnectNeeded(
+    playbackState: Int,
+    bufferedBeforeMs: Long = C.TIME_UNSET,
+    bufferedNowMs: Long = C.TIME_UNSET
+): Boolean = when (playbackState) {
+    Player.STATE_READY -> false
+    Player.STATE_BUFFERING -> bufferedBeforeMs == C.TIME_UNSET || bufferedNowMs <= bufferedBeforeMs
+    else -> true
+}
+
+internal fun keepServiceAfterTaskRemoval(
+    hasMedia: Boolean,
+    playbackState: Int,
+    playWhenReady: Boolean,
+    playbackExpected: Boolean,
+    reconnectingLiveRadio: Boolean
+): Boolean = hasMedia && (
+    (reconnectingLiveRadio && playWhenReady) ||
+        (playbackState != Player.STATE_ENDED && (playWhenReady || playbackExpected))
+    )
 
 internal fun liveRadioAttemptsAfterLeavingReady(readyAtMs: Long, nowMs: Long, attempts: Int): Int =
     if (readyAtMs != C.TIME_UNSET && nowMs - readyAtMs >= LIVE_RADIO_STABLE_MS) 0 else attempts
