@@ -52,7 +52,7 @@ class LocalTagRecoveryTest {
         interruptedReplacement()
         media.writeBytes(ByteArray(0))
 
-        val failures = recovery.recover({ media.inputStream() }) { _, _, _ -> throw IOException("disk full") }
+        val failures = recovery.recover({ media.inputStream() }, { _, _, _ -> throw IOException("disk full") }, { true })
 
         assertEquals(setOf(TARGET), failures.keys)
         recover()
@@ -128,11 +128,15 @@ class LocalTagRecoveryTest {
         media.writeBytes(edited.copyOf(1_000))
         val foreign = ByteArray(5_000) { 42 }
 
-        val failures = recovery.recover({ media.inputStream() }) { _, source, unchanged ->
-            media.writeBytes(foreign)
-            if (!media.inputStream().use(unchanged)) throw IOException("media_changed")
-            source.copyTo(media, overwrite = true)
-        }
+        val failures = recovery.recover(
+            { media.inputStream() },
+            { _, source, unchanged ->
+                media.writeBytes(foreign)
+                if (!media.inputStream().use(unchanged)) throw IOException("media_changed")
+                source.copyTo(media, overwrite = true)
+            },
+            { true }
+        )
 
         assertEquals(setOf(TARGET), failures.keys)
         assertArrayEquals(foreign, media.readBytes())
@@ -189,16 +193,19 @@ class LocalTagRecoveryTest {
     }
 
     @Test
-    fun backupOfMediaThatVanishedIsKeptAtFirstAndDroppedWhenAbandoned() {
+    fun backupOfMediaThatVanishedIsDroppedOnlyWhenAbandonedAndItsVolumeIsMounted() {
         val session = interruptedReplacement()
         val vanished: (String) -> java.io.InputStream = { throw FileNotFoundException("gone") }
 
-        assertEquals(setOf(TARGET), recovery.recover(vanished) { _, _, _ -> }.keys)
+        assertEquals(setOf(TARGET), recovery.recover(vanished, { _, _, _ -> }, { true }).keys)
         assertTrue(backups.listFiles().orEmpty().isNotEmpty())
 
         File(session.source.parentFile, "target").setLastModified(ABANDONED_AT)
 
-        assertTrue(recovery.recover(vanished) { _, _, _ -> }.isEmpty())
+        assertEquals(setOf(TARGET), recovery.recover(vanished, { _, _, _ -> }, { false }).keys)
+        assertTrue(backups.listFiles().orEmpty().isNotEmpty())
+
+        assertTrue(recovery.recover(vanished, { _, _, _ -> }, { true }).isEmpty())
         assertTrue(backups.listFiles().orEmpty().isEmpty())
     }
 
@@ -227,10 +234,14 @@ class LocalTagRecoveryTest {
     }
 
     private fun recover(): Map<String, Exception> =
-        recovery.recover({ media.inputStream() }) { _, source, unchanged ->
-            if (!media.inputStream().use(unchanged)) throw IOException("media_changed")
-            source.copyTo(media, overwrite = true)
-        }
+        recovery.recover(
+            { media.inputStream() },
+            { _, source, unchanged ->
+                if (!media.inputStream().use(unchanged)) throw IOException("media_changed")
+                source.copyTo(media, overwrite = true)
+            },
+            { true }
+        )
 
     private companion object {
         const val TARGET = "content://media/external/audio/media/7"
