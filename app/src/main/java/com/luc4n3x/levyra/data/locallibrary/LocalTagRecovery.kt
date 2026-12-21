@@ -52,12 +52,17 @@ internal class LocalTagRecovery(
 
     private val outgrown = HashMap<String, MutableList<File>>()
 
+    @Volatile
+    var hasUnreadableSessions = false
+        private set
+
     @Synchronized
     fun recover(
         open: (String) -> InputStream,
-        write: (String, File) -> Unit
+        write: (String, File, (InputStream) -> Boolean) -> Unit
     ): Map<String, Exception> {
         val failures = HashMap<String, Exception>()
+        var unreadable = false
         outgrown.clear()
         directory.listFiles().orEmpty().forEach { session ->
             val target = File(session, TARGET_NAME)
@@ -76,6 +81,7 @@ internal class LocalTagRecovery(
                 target.readText()
             } catch (error: IOException) {
                 Timber.w(error, "Local tag recovery marker unreadable")
+                unreadable = true
                 return@forEach
             }
             val abandoned = System.currentTimeMillis() - target.lastModified() > RETENTION_MS
@@ -89,7 +95,9 @@ internal class LocalTagRecovery(
                 when (state) {
                     ReplacementState.Complete, ReplacementState.Gone -> requireRemoved(session)
                     ReplacementState.Interrupted -> {
-                        write(uri, source)
+                        write(uri, source) { current ->
+                            replacementState(current, source, edited) == ReplacementState.Interrupted
+                        }
                         requireRemoved(session)
                     }
                     ReplacementState.Unknown -> if (abandoned) {
@@ -105,6 +113,7 @@ internal class LocalTagRecovery(
                 failures[uri] = error
             }
         }
+        hasUnreadableSessions = unreadable
         return failures
     }
 
